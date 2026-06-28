@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ESP32 Motor Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom CSS - Gauge එක ලස්සන කරන්න */
+        .gauge-ring {
+            width: 250px;
+            height: 250px;
+            border-radius: 50%;
+            border: 6px solid #374151;
+            /* වර්ණ සංයෝජනය */
+            border-top-color: #3b82f6; 
+            border-right-color: #06b6d4; 
+            border-bottom-color: #10b981;
+            position: relative;
+            box-shadow: 0 0 25px rgba(6, 182, 212, 0.3);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .needle {
+            width: 4px;
+            height: 100px;
+            background: #22d3ee;
+            position: absolute;
+            bottom: 50%;
+            left: 50%;
+            margin-left: -2px; /* කටුව මැදට ගන්න */
+            transform-origin: bottom center;
+            border-radius: 4px;
+            /* ස්මූත් එකේ කැරකෙන්න transition එකක් */
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 0 10px #22d3ee;
+            transform: rotate(0deg); 
+        }
+
+        .needle-center {
+            width: 20px;
+            height: 20px;
+            background: #22d3ee;
+            border-radius: 50%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 15px #22d3ee, inset 0 0 5px #000;
+        }
+
+        /* Number Input එකේ ඊතල මකන්න */
+        input[type="number"]::-webkit-inner-spin-button, 
+        input[type="number"]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen font-sans p-4">
+
+    <div class="bg-gray-800 p-8 rounded-3xl shadow-2xl w-full max-w-lg border border-gray-700">
+        
+        <div class="flex justify-between items-center mb-8 border-b border-gray-700 pb-4">
+            <h1 class="text-xl font-bold text-gray-200 flex items-center">
+                <svg class="w-6 h-6 mr-2 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path></svg>
+                ESP32 Motor Dashboard
+            </h1>
+            <div class="flex items-center text-sm">
+                <span class="mr-2 text-gray-400">Status:</span>
+                <span id="statusText" class="text-gray-400 mr-2">Disconnected</span>
+                <div id="statusDot" class="w-3 h-3 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]"></div>
+            </div>
+        </div>
+
+        <button id="connectBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-300 shadow-[0_0_15px_rgba(37,99,235,0.5)] mb-8">
+            Connect to ESP32
+        </button>
+
+        <div id="mainUI" class="hidden flex-col items-center opacity-0 transition-opacity duration-500">
+            
+            <div class="relative flex flex-col items-center mb-8">
+                <p class="text-gray-400 text-sm mb-4">Current Angle</p>
+                <div class="gauge-ring">
+                    <div id="needle" class="needle"></div>
+                    <div class="needle-center"></div>
+                </div>
+                <p id="angleDisplay" class="text-4xl font-mono font-bold mt-6 text-white tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.4)]">
+                    0.0&deg;
+                </p>
+            </div>
+
+            <div class="w-full mb-6">
+                <p class="text-gray-400 text-sm mb-2">Set Target Angle</p>
+                <div class="flex gap-3">
+                    <input type="number" id="customAngle" placeholder="Enter angle (0-360)" class="w-full bg-gray-900 border border-gray-600 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 font-mono text-lg">
+                    <button onclick="sendCustomAngle()" class="bg-gradient-to-r from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-white font-bold py-3 px-6 rounded-xl shadow-[0_0_15px_rgba(6,182,212,0.4)] transition-all whitespace-nowrap">
+                        Set Angle
+                    </button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-4 gap-3 w-full border-t border-gray-700 pt-6">
+                <button onclick="sendAngle(0)" class="bg-gray-700 hover:bg-gray-600 active:bg-cyan-600 py-3 rounded-xl text-lg font-semibold transition-colors flex flex-col items-center justify-center border border-gray-600 shadow-md">
+                    <span class="text-cyan-400 text-xs mb-1">&bull; &bull; &bull;</span>
+                    0&deg;
+                </button>
+                <button onclick="sendAngle(90)" class="bg-gray-700 hover:bg-gray-600 active:bg-cyan-600 py-3 rounded-xl text-lg font-semibold transition-colors flex flex-col items-center justify-center border border-gray-600 shadow-md">
+                    <span class="text-cyan-400 text-xs mb-1">&bull; &bull; &bull;</span>
+                    90&deg;
+                </button>
+                <button onclick="sendAngle(180)" class="bg-gray-700 hover:bg-gray-600 active:bg-cyan-600 py-3 rounded-xl text-lg font-semibold transition-colors flex flex-col items-center justify-center border border-gray-600 shadow-md">
+                    <span class="text-cyan-400 text-xs mb-1">&bull; &bull; &bull;</span>
+                    180&deg;
+                </button>
+                <button onclick="sendAngle(270)" class="bg-gray-700 hover:bg-gray-600 active:bg-cyan-600 py-3 rounded-xl text-lg font-semibold transition-colors flex flex-col items-center justify-center border border-gray-600 shadow-md">
+                    <span class="text-cyan-400 text-xs mb-1">&bull; &bull; &bull;</span>
+                    270&deg;
+                </button>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const SERVICE_UUID = "4fa2c730-1341-11ec-82a8-0242ac130003";
+        const CHARACTERISTIC_UUID = "4fa2ca28-1341-11ec-82a8-0242ac130003";
+        
+        let bleCharacteristic = null;
+
+        const connectBtn = document.getElementById('connectBtn');
+        const statusText = document.getElementById('statusText');
+        const statusDot = document.getElementById('statusDot');
+        const angleDisplay = document.getElementById('angleDisplay');
+        const needle = document.getElementById('needle');
+        const mainUI = document.getElementById('mainUI');
+        const customAngleInput = document.getElementById('customAngle');
+
+        connectBtn.addEventListener('click', async () => {
+            try {
+                statusText.innerText = "Connecting...";
+                
+                const device = await navigator.bluetooth.requestDevice({
+                    filters: [{ name: "ESP32_Motor_BLE" }],
+                    optionalServices: [SERVICE_UUID]
+                });
+
+                const server = await device.gatt.connect();
+                const service = await server.getPrimaryService(SERVICE_UUID);
+                bleCharacteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+
+                // UI වෙනස්කම් (Connected වූ පසු)
+                statusText.innerText = "Connected";
+                statusText.classList.replace('text-gray-400', 'text-green-400');
+                statusDot.classList.replace('bg-red-500', 'bg-green-500');
+                statusDot.style.boxShadow = "0 0 10px #22c55e";
+                
+                connectBtn.style.display = 'none';
+                mainUI.classList.remove('hidden');
+                setTimeout(() => mainUI.classList.remove('opacity-0'), 100); 
+
+                // ESP32 එකෙන් එවන කෝණය අල්ලගැනීම (Needle එක කැරකැවීම)
+                await bleCharacteristic.startNotifications();
+                bleCharacteristic.addEventListener('characteristicvaluechanged', (event) => {
+                    const decoder = new TextDecoder("utf-8");
+                    const value = parseFloat(decoder.decode(event.target.value));
+                    
+                    // Text එක අප්ඩේට් කිරීම
+                    angleDisplay.innerText = value.toFixed(1) + "°";
+                    
+                    // කටුව (Needle) කැරකැවීම
+                    needle.style.transform = `rotate(${value}deg)`;
+                });
+
+            } catch (error) {
+                console.error(error);
+                statusText.innerText = "Failed";
+            }
+        });
+
+        // බොත්තම් මගින් කෝණය යැවීම
+        async function sendAngle(angle) {
+            if (!bleCharacteristic) return alert("Please connect first!");
+            try {
+                const encoder = new TextEncoder();
+                await bleCharacteristic.writeValue(encoder.encode(angle.toString()));
+                // Type කරපු box එකත් අප්ඩේට් කිරීම
+                customAngleInput.value = angle;
+            } catch (error) {
+                console.error("Error:", error);
+            }
+        }
+
+        // Custom Box එකේ Type කරලා යැවීම
+        async function sendCustomAngle() {
+            const angleVal = customAngleInput.value;
+            if (angleVal === "") return alert("Please enter an angle!");
+            if (!bleCharacteristic) return alert("Please connect first!");
+            
+            try {
+                const encoder = new TextEncoder();
+                await bleCharacteristic.writeValue(encoder.encode(angleVal.toString()));
+            } catch (error) {
+                console.error("Error:", error);
+            }
+        }
+    </script>
+</body>
+</html>
